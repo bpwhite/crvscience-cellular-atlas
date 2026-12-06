@@ -1,0 +1,53 @@
+[package]
+name = "cyto-hearth"
+version = "1.7.0"
+edition = "2021"
+authors = ["Bryan White <CRV Science>"]
+description = "High-resolution 3D 15-Lineage Eukaryotic & Blood (Animal Mitosis & Meiosis, Neuron, 15-node Immune Tree, Plant, Yeast, Amoeba, Paramecium, Erythrocyte, Osteocyte, Myocyte, Enterocyte, Alveolar Pneumocyte, Cnidocyte, & Apicomplexan) intracellular simulation with Radial Atlas, Cell Codex, Guided Tour, and 17 Guided Labs."
+license = "GPL-3.0-or-later"
+homepage = "https://crvscience.com/apps"
+repository = "https://github.com/bpwhite/crvscience-cellular-atlas"
+readme = "README.md"
+
+[lib]
+name = "cyto_hearth"
+
+[dependencies]
+bytemuck = { version = "1.21", features = ["derive"] }
+clap = { version = "4.5", features = ["derive"] }
+egui = "0.31"
+egui-wgpu = "0.31"
+glam = { version = "0.29", features = ["serde"] }
+png = "0.18"
+pollster = "0.4"
+rand = "0.8"
+rand_chacha = "0.3"
+rand_distr = "0.4"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+wgpu = "24.0"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+eframe = { version = "0.31", default-features = false, features = [
+    "default_fonts",
+    "glow",
+    "persistence",
+    "wgpu",
+    "wayland",
+    "x11",
+] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6", features = ["native-activity"] }
+eframe = { version = "0.31", default-features = false, features = [
+    "default_fonts",
+    "persistence",
+    "wgpu",
+    "android-native-activity",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
