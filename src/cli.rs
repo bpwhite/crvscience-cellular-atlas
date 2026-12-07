@@ -61,6 +61,18 @@ pub struct CliArgs {
     #[arg(long)]
     pub ui_menu_snapshots: Option<PathBuf>,
 
+    /// Render itch.io release screenshots (1920x1080) and hero cutouts (1024x1024) into the given directory.
+    #[arg(long)]
+    pub itch_assets: Option<PathBuf>,
+
+    /// Record a real-time 1080p30 hardware WGPU 3D + egui gameplay tour MP4 via ffmpeg pipe.
+    #[arg(long)]
+    pub record_gameplay_mp4: Option<PathBuf>,
+
+    /// Duration in seconds for `--record-gameplay-mp4` (default = 300 = 5 minutes).
+    #[arg(long, default_value_t = 300)]
+    pub gameplay_seconds: u32,
+
     /// Enable automatic cell cycle progression during simulation.
     #[arg(long, default_value_t = false)]
     pub auto_cycle: bool,

@@ -4,7 +4,8 @@ use clap::Parser;
 use cyto_hearth::cell_cycle::CellCycleStage;
 use cyto_hearth::cli::{run_benchmark, run_digest, run_headless, run_student_bot, CliArgs};
 use cyto_hearth::gpu_renderer::{
-    render_play_store_assets, render_ui_menu_snapshots, run_offscreen_gpu_benchmark,
+    render_gameplay_mp4, render_itch_assets, render_play_store_assets, render_ui_menu_snapshots,
+    run_offscreen_gpu_benchmark,
 };
 use cyto_hearth::gui::CytoHearthApp;
 use cyto_hearth::palette::CellType;
@@ -30,6 +31,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     if let Some(out_dir) = args.ui_menu_snapshots.as_deref() {
         render_ui_menu_snapshots(out_dir)?;
+        return Ok(());
+    }
+
+    if let Some(out_dir) = args.itch_assets.as_deref() {
+        render_itch_assets(out_dir)?;
+        return Ok(());
+    }
+
+    if let Some(out_mp4) = args.record_gameplay_mp4.as_deref() {
+        render_gameplay_mp4(out_mp4, args.gameplay_seconds)?;
         return Ok(());
     }
 

@@ -2211,3 +2211,1139 @@ pub fn render_ui_menu_snapshots(out_dir: &std::path::Path) -> Result<(), String>
 
     Ok(())
 }
+
+fn draw_snapshot_top_header(
+    ctx: &egui::Context,
+    active_cell_label: &str,
+    stage_label: Option<&str>,
+    atlas_open: bool,
+    tools_open: bool,
+    embryo_open: bool,
+) {
+    egui::TopBottomPanel::top("top_menu_bar").show(ctx, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                egui::RichText::new("CRV Science Cell Atlas v1.7")
+                    .strong()
+                    .color(egui::Color32::from_rgb(56, 189, 248)),
+            );
+            ui.separator();
+            let _ = ui.add(
+                egui::Button::new(
+                    egui::RichText::new(if atlas_open { "Close Atlas" } else { "Cell Atlas (32)" })
+                        .strong()
+                        .color(egui::Color32::WHITE),
+                )
+                .fill(egui::Color32::from_rgb(24, 92, 148))
+                .corner_radius(egui::CornerRadius::same(8)),
+            );
+            let _ = ui.add(
+                egui::Button::new(
+                    egui::RichText::new(if embryo_open { "Embryo [Active]" } else { "Embryo" })
+                        .strong()
+                        .color(egui::Color32::WHITE),
+                )
+                .fill(if embryo_open {
+                    egui::Color32::from_rgb(18, 128, 98)
+                } else {
+                    egui::Color32::from_rgb(28, 72, 92)
+                })
+                .stroke(egui::Stroke::new(1.2_f32, egui::Color32::from_rgb(84, 224, 186)))
+                .corner_radius(egui::CornerRadius::same(8)),
+            );
+            let _ = ui.selectable_label(
+                false,
+                egui::RichText::new(active_cell_label)
+                    .strong()
+                    .color(egui::Color32::from_rgb(226, 240, 255)),
+            );
+            if let Some(st) = stage_label {
+                ui.label(
+                    egui::RichText::new(format!("· {st}"))
+                        .color(egui::Color32::from_rgb(148, 197, 232)),
+                );
+            }
+            ui.separator();
+            let _ = ui.button("Pause");
+            let _ = ui.add(
+                egui::Button::new(egui::RichText::new("Tools Radial").strong().color(egui::Color32::WHITE))
+                    .fill(if tools_open {
+                        egui::Color32::from_rgb(92, 64, 156)
+                    } else {
+                        egui::Color32::from_rgb(44, 56, 82)
+                    })
+                    .corner_radius(egui::CornerRadius::same(8)),
+            );
+            let _ = ui.button("Camera");
+            let _ = ui.button("File");
+        });
+    });
+}
+
+fn open_offscreen_wgpu_device(label: &str) -> Result<(wgpu::Device, wgpu::Queue), String> {
+    let instance = wgpu::Instance::default();
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        compatible_surface: None,
+        force_fallback_adapter: false,
+    }))
+    .ok_or_else(|| "No compatible WGPU hardware adapter found".to_string())?;
+    pollster::block_on(adapter.request_device(
+        &wgpu::DeviceDescriptor {
+            label: Some(label),
+            required_features: wgpu::Features::empty(),
+            required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
+            memory_hints: wgpu::MemoryHints::Performance,
+        },
+        None,
+    ))
+    .map_err(|e| format!("Failed to open WGPU device: {e}"))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_composite_frame_to_offscreen(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    res: &mut CytoGpuResources,
+    egui_renderer: &mut egui_wgpu::Renderer,
+    egui_ctx: &egui::Context,
+    w: u32,
+    h: u32,
+    cam: &OrbitCamera3D,
+    cutaway_mode_id: f32,
+    sim_time_s: f32,
+    microscopy_mode_id: f32,
+    slice_z_um: f32,
+    scene: &crate::renderer::Scene3DFrame,
+    opaque_vertices: &[SurfaceVertex],
+    opaque_indices: &[u32],
+    membrane_vertices: &[SurfaceVertex],
+    membrane_indices: &[u32],
+    membrane_version: u64,
+    warmup_second_pass: bool,
+    build_ui: &dyn Fn(&egui::Context),
+) -> Result<(), String> {
+    let screen_desc = ScreenDescriptor {
+        size_in_pixels: [w, h],
+        pixels_per_point: 1.0,
+    };
+    let passes = if warmup_second_pass { 2 } else { 1 };
+    let mut last_tris = Vec::new();
+    let mut pending_free = Vec::new();
+    for idx in 0..passes {
+        let raw_input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(w as f32, h as f32),
+            )),
+            ..Default::default()
+        };
+        let full_output = egui_ctx.run(raw_input, |ctx| build_ui(ctx));
+        for (id, delta) in &full_output.textures_delta.set {
+            egui_renderer.update_texture(device, queue, *id, delta);
+        }
+        pending_free.extend(full_output.textures_delta.free);
+        if idx == passes - 1 {
+            last_tris = egui_ctx.tessellate(full_output.shapes, full_output.pixels_per_point);
+        }
+    }
+
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    res.render_scene_offscreen(
+        device,
+        queue,
+        &mut enc,
+        [w, h],
+        cam,
+        w as f32 / h as f32,
+        cutaway_mode_id,
+        sim_time_s,
+        microscopy_mode_id,
+        slice_z_um,
+        &scene.opaque_spheres,
+        &scene.opaque_capsules,
+        &scene.opaque_mitos,
+        &scene.opaque_chloros,
+        &scene.opaque_tori,
+        &scene.opaque_crystals,
+        &scene.translucent_spheres,
+        &scene.translucent_capsules,
+        opaque_vertices,
+        opaque_indices,
+        membrane_vertices,
+        membrane_indices,
+        membrane_version,
+    );
+
+    if !last_tris.is_empty() {
+        let extra_cmds = egui_renderer.update_buffers(device, queue, &mut enc, &last_tris, &screen_desc);
+        {
+            let mut rpass = enc
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("cyto_egui_composite_pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &res.offscreen_color_view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    occlusion_query_set: None,
+                    timestamp_writes: None,
+                })
+                .forget_lifetime();
+            egui_renderer.render(&mut rpass, &last_tris, &screen_desc);
+        }
+        let mut cmds = extra_cmds;
+        cmds.push(enc.finish());
+        queue.submit(cmds);
+    } else {
+        queue.submit(Some(enc.finish()));
+    }
+
+    for id in &pending_free {
+        egui_renderer.free_texture(id);
+    }
+    Ok(())
+}
+
+/// Renders 3 high-res 1024x1024 hero cutouts and 10 crisp 1920x1080 itch.io screenshots
+/// (combining real in-app `egui` radial/embryo overlays and unobstructed WGPU 4x MSAA 3D shots).
+pub fn render_itch_assets(out_dir: &std::path::Path) -> Result<(), String> {
+    use crate::cell_cycle::CellCycleStage;
+    use crate::embryo::{assemble_embryo_scene_3d, draw_embryo_overlay, CleavageStrategy, EmbryoLabState};
+    use crate::palette::{CellType, ImmuneCellSubtype};
+    use crate::physics::IntracellularWorld;
+    use crate::radial_menu::{draw_cell_atlas_radial, draw_tools_radial, RadialAtlasView, RadialCategory};
+    use crate::renderer::{assemble_scene_3d, MembraneMeshCache, Scene3DFrame};
+
+    std::fs::create_dir_all(out_dir).map_err(|e| e.to_string())?;
+    let (device, queue) = open_offscreen_wgpu_device("cyto_hearth_itch_assets_device")?;
+    let mut res = CytoGpuResources::new(&device, OFFSCREEN_COLOR_FORMAT);
+    let mut egui_renderer = egui_wgpu::Renderer::new(&device, OFFSCREEN_COLOR_FORMAT, None, 1, false);
+    let egui_ctx = egui::Context::default();
+    crate::gui::apply_high_contrast_visuals(&egui_ctx);
+
+    // 1. 1024x1024 hero cutouts for cover-630x500, cover-1260x1000, banner-1920x480, and YouTube thumbnail
+    {
+        let mut w = IntracellularWorld::new_with_type(42, CellType::AnimalSomatic);
+        w.set_cell_cycle_stage(CellCycleStage::G1Growth);
+        for _ in 0..10 {
+            w.step_physics(0.04);
+        }
+        let mut c = OrbitCamera3D::default();
+        c.yaw_rad = 0.54;
+        c.pitch_rad = 0.30;
+        c.distance_um = 29.5;
+        save_offscreen_snapshot_png(&device, &queue, &mut res, &w, &c, 0.0, 0.0, 0.0, &out_dir.join("hero_animal_1024.png"), 1024, 1024)?;
+
+        let mut wc = IntracellularWorld::new_with_type(42, CellType::CnidarianCnidocyte);
+        wc.set_cell_cycle_stage(CellCycleStage::G0Quiescence);
+        wc.params.turgor_pressure_mpa = 0.92;
+        wc.trigger_cnidocyte_discharge();
+        for _ in 0..18 {
+            wc.step_physics(0.05);
+        }
+        let mut cc = OrbitCamera3D::default();
+        cc.yaw_rad = 0.68;
+        cc.pitch_rad = 0.22;
+        cc.distance_um = 46.0;
+        cc.target_um.y = 5.8;
+        save_offscreen_snapshot_png(&device, &queue, &mut res, &wc, &cc, 0.0, 0.0, 0.0, &out_dir.join("hero_cnidocyte_1024.png"), 1024, 1024)?;
+
+        let st = EmbryoLabState {
+            open: true,
+            strategy: CleavageStrategy::RotationalHoloblastic,
+            division_progress: 8.0,
+            cutaway_half: true,
+            ..Default::default()
+        };
+        let mut em_scene = Scene3DFrame::default();
+        assemble_embryo_scene_3d(&st, &mut em_scene);
+        let mut ec = OrbitCamera3D::default();
+        ec.yaw_rad = 0.52;
+        ec.pitch_rad = 0.32;
+        ec.distance_um = 24.5;
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        res.render_scene_offscreen(
+            &device,
+            &queue,
+            &mut enc,
+            [1024, 1024],
+            &ec,
+            1.0,
+            2.0,
+            0.0,
+            0.0,
+            0.0,
+            &em_scene.opaque_spheres,
+            &em_scene.opaque_capsules,
+            &em_scene.opaque_mitos,
+            &em_scene.opaque_chloros,
+            &em_scene.opaque_tori,
+            &em_scene.opaque_crystals,
+            &em_scene.translucent_spheres,
+            &em_scene.translucent_capsules,
+            &[],
+            &[],
+            &[],
+            &[],
+            0,
+        );
+        queue.submit(Some(enc.finish()));
+        write_offscreen_color_png(&device, &queue, &mut res, &out_dir.join("hero_embryo_1024.png"), 1024, 1024)?;
+    }
+
+    // 2. Four 1920x1080 real in-app UI screenshots
+    let render_ui_shot = |fname: &str,
+                          res: &mut CytoGpuResources,
+                          egui_renderer: &mut egui_wgpu::Renderer,
+                          ct: CellType,
+                          stage: CellCycleStage,
+                          cam: &OrbitCamera3D,
+                          embryo_st: Option<EmbryoLabState>,
+                          build_ui: &dyn Fn(&egui::Context)|
+     -> Result<(), String> {
+        let mut sc = Scene3DFrame::default();
+        let mut mem_cache = MembraneMeshCache::default();
+        if let Some(ref st) = embryo_st {
+            assemble_embryo_scene_3d(st, &mut sc);
+            render_composite_frame_to_offscreen(
+                &device,
+                &queue,
+                res,
+                egui_renderer,
+                &egui_ctx,
+                1920,
+                1080,
+                cam,
+                2.0,
+                0.0,
+                0.0,
+                0.0,
+                &sc,
+                &[],
+                &[],
+                &[],
+                &[],
+                0,
+                true,
+                build_ui,
+            )?;
+        } else {
+            let mut world = IntracellularWorld::new_with_type(42, ct);
+            world.set_cell_cycle_stage(stage);
+            for _ in 0..10 {
+                world.step_physics(0.04);
+            }
+            assemble_scene_3d(&world, None, &mut sc);
+            mem_cache.update_if_needed(&world);
+            render_composite_frame_to_offscreen(
+                &device,
+                &queue,
+                res,
+                egui_renderer,
+                &egui_ctx,
+                1920,
+                1080,
+                cam,
+                0.0,
+                world.sim_time_s as f32,
+                0.0,
+                0.0,
+                &sc,
+                &mem_cache.opaque_vertices,
+                &mem_cache.opaque_indices,
+                &mem_cache.vertices,
+                &mem_cache.indices,
+                mem_cache.version,
+                true,
+                build_ui,
+            )?;
+        }
+        let p = out_dir.join(fname);
+        write_offscreen_color_png(&device, &queue, res, &p, 1920, 1080)?;
+        println!("Rendered itch.io UI screenshot -> {}", p.display());
+        Ok(())
+    };
+
+    let mut cam1 = OrbitCamera3D::default();
+    cam1.yaw_rad = 0.56;
+    cam1.pitch_rad = 0.34;
+    cam1.distance_um = 31.5;
+    render_ui_shot(
+        "01-animal-cell-radial-atlas.png",
+        &mut res,
+        &mut egui_renderer,
+        CellType::AnimalSomatic,
+        CellCycleStage::G1Growth,
+        &cam1,
+        None,
+        &|ctx| {
+            draw_snapshot_top_header(ctx, "Animal Cell", Some("G1 Growth"), true, false, false);
+            let mut view = RadialAtlasView::Overview;
+            let _ = draw_cell_atlas_radial(ctx, CellType::AnimalSomatic, ImmuneCellSubtype::HscStemProgenitor, &mut view);
+        },
+    )?;
+
+    let mut cam2 = OrbitCamera3D::default();
+    cam2.apply_lineage_preset(CellType::Cardiomyocyte, ImmuneCellSubtype::HscStemProgenitor);
+    render_ui_shot(
+        "02-human-organs-radial.png",
+        &mut res,
+        &mut egui_renderer,
+        CellType::Cardiomyocyte,
+        CellCycleStage::G0Quiescence,
+        &cam2,
+        None,
+        &|ctx| {
+            draw_snapshot_top_header(ctx, "Cardiomyocyte", Some("G0 Quiescence"), true, false, false);
+            let mut view = RadialAtlasView::Category(RadialCategory::HumanOrgans);
+            let _ = draw_cell_atlas_radial(ctx, CellType::Cardiomyocyte, ImmuneCellSubtype::HscStemProgenitor, &mut view);
+        },
+    )?;
+
+    let mut em_cam = OrbitCamera3D::default();
+    em_cam.yaw_rad = 0.56;
+    em_cam.pitch_rad = 0.34;
+    em_cam.distance_um = 27.5;
+    em_cam.target_um = glam::Vec3::new(-3.2, 0.0, 0.0);
+    render_ui_shot(
+        "03-embryo-cleavage-blastocyst.png",
+        &mut res,
+        &mut egui_renderer,
+        CellType::HumanOocyte,
+        CellCycleStage::G0Quiescence,
+        &em_cam,
+        Some(EmbryoLabState {
+            open: true,
+            strategy: CleavageStrategy::RotationalHoloblastic,
+            division_progress: 8.0,
+            cutaway_half: true,
+            ..Default::default()
+        }),
+        &|ctx| {
+            draw_snapshot_top_header(ctx, "Embryo Cleavage Lab", Some("Rotational · Div 8"), false, false, true);
+            let mut ui_st = EmbryoLabState {
+                open: true,
+                strategy: CleavageStrategy::RotationalHoloblastic,
+                division_progress: 8.0,
+                cutaway_half: true,
+                ..Default::default()
+            };
+            let _ = draw_embryo_overlay(ctx, &mut ui_st);
+        },
+    )?;
+
+    let mut cam4 = OrbitCamera3D::default();
+    cam4.yaw_rad = 0.42;
+    cam4.pitch_rad = 0.28;
+    cam4.distance_um = 33.0;
+    render_ui_shot(
+        "04-tools-radial-and-microscopy.png",
+        &mut res,
+        &mut egui_renderer,
+        CellType::AnimalSomatic,
+        CellCycleStage::Metaphase,
+        &cam4,
+        None,
+        &|ctx| {
+            draw_snapshot_top_header(ctx, "Animal Cell", Some("Metaphase"), false, true, false);
+            let _ = draw_tools_radial(ctx, false, false, false, false, false, true, true, false);
+        },
+    )?;
+
+    // 3. Six clean 1920x1080 3D PBR gameplay screenshots
+    #[allow(clippy::type_complexity)]
+    let clean_shots: [(
+        &str,
+        CellType,
+        ImmuneCellSubtype,
+        CellCycleStage,
+        f32,
+        f32,
+        f32,
+        f32,
+        f32,
+        f32,
+        bool,
+    ); 6] = [
+        ("05-cnidocyte-harpoon-discharge.png", CellType::CnidarianCnidocyte, ImmuneCellSubtype::HscStemProgenitor, CellCycleStage::G0Quiescence, 0.68, 0.24, 52.0, 0.94, 0.0, 6.8, true),
+        ("06-neuron-glial-environment.png", CellType::MammalianNeuron, ImmuneCellSubtype::HscStemProgenitor, CellCycleStage::Environment, 0.62, 0.26, 42.0, 0.85, 0.0, 0.0, false),
+        ("07-immune-nk-synapse.png", CellType::ImmuneLeukocyte, ImmuneCellSubtype::NkCell, CellCycleStage::G0Quiescence, 0.56, 0.28, 33.0, 0.82, 0.0, 0.0, false),
+        ("08-enterocyte-microvilli-sheet.png", CellType::IntestinalEnterocyte, ImmuneCellSubtype::HscStemProgenitor, CellCycleStage::Environment, 0.45, 0.22, 42.0, 0.80, 0.0, 0.0, false),
+        ("09-final-cytokinesis-split.png", CellType::AnimalSomatic, ImmuneCellSubtype::HscStemProgenitor, CellCycleStage::FinalCytokinesis, 0.48, 0.24, 44.0, 0.65, 0.0, 0.0, false),
+        ("10-confocal-fluorescence-metaphase.png", CellType::AnimalSomatic, ImmuneCellSubtype::HscStemProgenitor, CellCycleStage::Metaphase, 0.36, 0.26, 32.0, 0.65, 1.0, 0.0, false),
+    ];
+
+    for (fname, ct, imm_sub, stage, yaw, pitch, dist, turgor, stain_id, target_y, fire_cnido) in clean_shots {
+        let mut world = IntracellularWorld::new_with_type(42, ct);
+        world.params.turgor_pressure_mpa = turgor;
+        if ct == CellType::ImmuneLeukocyte {
+            world.set_immune_subtype(imm_sub);
+        }
+        world.set_cell_cycle_stage(stage);
+        if fire_cnido {
+            world.trigger_cnidocyte_discharge();
+        }
+        let steps = if fire_cnido { 22 } else { 10 };
+        for _ in 0..steps {
+            world.step_physics(0.05);
+        }
+        let mut cam = OrbitCamera3D::default();
+        cam.yaw_rad = yaw;
+        cam.pitch_rad = pitch;
+        cam.distance_um = dist;
+        cam.target_um.y = target_y;
+        let path = out_dir.join(fname);
+        save_offscreen_snapshot_png(&device, &queue, &mut res, &world, &cam, 0.0, stain_id, 0.0, &path, 1920, 1080)?;
+        println!("Rendered itch.io 3D screenshot -> {}", path.display());
+    }
+
+    Ok(())
+}
+
+/// Renders a real-time 1080p30 10-chapter gameplay showcase directly via WGPU readback -> ffmpeg stdin pipe.
+pub fn render_gameplay_mp4(out_mp4: &std::path::Path, total_seconds: u32) -> Result<(), String> {
+    use crate::cell_cycle::CellCycleStage;
+    use crate::embryo::{assemble_embryo_scene_3d, draw_embryo_overlay, CleavageStrategy, EmbryoLabState};
+    use crate::palette::{CellType, ImmuneCellSubtype};
+    use crate::physics::IntracellularWorld;
+    use crate::radial_menu::{draw_cell_atlas_radial, draw_tools_radial, RadialAtlasView, RadialCategory};
+    use crate::renderer::{assemble_scene_3d, MembraneMeshCache, Scene3DFrame};
+    use std::io::{BufWriter, Write};
+    use std::process::{Command, Stdio};
+
+    let total_seconds = total_seconds.max(1);
+    let (w, h) = (1920u32, 1080u32);
+    let fps = 30u32;
+    let total_frames = total_seconds * fps;
+
+    if let Some(parent) = out_mp4.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+
+    let (device, queue) = open_offscreen_wgpu_device("cyto_hearth_gameplay_recorder_device")?;
+    let mut res = CytoGpuResources::new(&device, OFFSCREEN_COLOR_FORMAT);
+    let mut egui_renderer = egui_wgpu::Renderer::new(&device, OFFSCREEN_COLOR_FORMAT, None, 1, false);
+    let egui_ctx = egui::Context::default();
+    crate::gui::apply_high_contrast_visuals(&egui_ctx);
+
+    // 1920 * 4 = 7680 bytes/row is already a multiple of 256 (wgpu::COPY_BYTES_PER_ROW_ALIGNMENT),
+    // so the mapped readback buffer can be streamed straight into ffmpeg without repacking.
+    let bytes_per_row = w * 4;
+    let frame_byte_len = (bytes_per_row * h) as u64;
+    let readback_buf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("cyto_gameplay_readback_buf"),
+        size: frame_byte_len,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+
+    let mut child = Command::new("ffmpeg")
+        .args([
+            "-y",
+            "-loglevel",
+            "warning",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgba",
+            "-s",
+            "1920x1080",
+            "-r",
+            "30",
+            "-i",
+            "pipe:0",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+        ])
+        .arg(out_mp4)
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Failed to launch ffmpeg for gameplay capture: {e}"))?;
+
+    let stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| "Failed to acquire ffmpeg stdin pipe".to_string())?;
+    let mut writer = BufWriter::with_capacity(8 * 1024 * 1024, stdin);
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum ActiveKey {
+        Cell(CellType, ImmuneCellSubtype, CellCycleStage),
+        Embryo(CleavageStrategy),
+    }
+
+    let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t.clamp(0.0, 1.0);
+    let mut world = IntracellularWorld::new_with_type(42, CellType::AnimalSomatic);
+    let mut scene = Scene3DFrame::default();
+    let mut mem_cache = MembraneMeshCache::default();
+    let mut last_key: Option<ActiveKey> = None;
+    let mut last_triggered_tag: u8 = 0;
+
+    println!(
+        "==> Recording {}x{} @ {}fps gameplay tour ({}s = {} frames) -> {}",
+        w,
+        h,
+        fps,
+        total_seconds,
+        total_frames,
+        out_mp4.display()
+    );
+
+    let report_every = (total_frames / 10).max(1);
+    for f in 0..total_frames {
+        let t_norm = (f as f32 / total_frames as f32) * 300.0;
+        let real_t = f as f32 / fps as f32;
+        let elapsed_s = real_t.floor() as u32;
+
+        let mut chapter_title = "Ch 1: 32-Lineage Animal Cell & Radial Atlas";
+        let mut sub_note = "Bio-PBR 3D · Stokes Cytosol";
+        let mut cutaway_id = 0.0_f32;
+        let mut stain_id = 0.0_f32;
+        let mut slice_z = 0.0_f32;
+        let mut atlas_overlay: Option<RadialAtlasView> = None;
+        let mut tools_overlay = false;
+        let mut embryo_overlay: Option<EmbryoLabState> = None;
+        let mut show_end_card = false;
+        let mut cam = OrbitCamera3D::default();
+
+        if t_norm < 30.0 {
+            chapter_title = "Ch 1: 32-Lineage Animal Cell & Radial Atlas";
+            let k = ActiveKey::Cell(CellType::AnimalSomatic, ImmuneCellSubtype::HscStemProgenitor, CellCycleStage::G1Growth);
+            if last_key != Some(k) {
+                world = IntracellularWorld::new_with_type(42, CellType::AnimalSomatic);
+                world.set_cell_cycle_stage(CellCycleStage::G1Growth);
+                for _ in 0..8 { world.step_physics(0.04); }
+                last_key = Some(k);
+                last_triggered_tag = 0;
+            }
+            if t_norm >= 8.0 && t_norm < 16.0 {
+                atlas_overlay = Some(RadialAtlasView::Overview);
+                sub_note = "Two-Ring Radial Cell Atlas (32 Lineages)";
+            } else if t_norm >= 16.0 && t_norm < 23.0 {
+                atlas_overlay = Some(RadialAtlasView::Category(RadialCategory::HumanOrgans));
+                sub_note = "Human Organs & Specialized Tissue Lineages";
+            }
+            cam.yaw_rad = 0.45 + t_norm * 0.055;
+            cam.pitch_rad = 0.30 + 0.08 * (t_norm * 0.25).sin();
+            cam.distance_um = 31.5;
+        } else if t_norm < 60.0 {
+            let local = t_norm - 30.0;
+            chapter_title = "Ch 2: Mitosis to Complete 2-Cell Abscission";
+            let (stage, sub, dist) = if local < 5.0 {
+                (CellCycleStage::G1Growth, "G1 Growth · Centrosome & Interphase Nucleus", 32.0)
+            } else if local < 12.0 {
+                (CellCycleStage::Metaphase, "Metaphase · Chromosome Alignment & Spindle Checkpoint", 34.0)
+            } else if local < 18.0 {
+                (CellCycleStage::Anaphase, "Anaphase · Sister Chromatid Separation", 35.5)
+            } else if local < 23.0 {
+                (CellCycleStage::Telophase, "Telophase · Cleavage Furrow Ingression", 37.5)
+            } else {
+                (CellCycleStage::FinalCytokinesis, "Final Cytokinesis · Complete 2-Cell Split", 44.0)
+            };
+            sub_note = sub;
+            let k = ActiveKey::Cell(CellType::AnimalSomatic, ImmuneCellSubtype::HscStemProgenitor, stage);
+            if last_key != Some(k) {
+                if !matches!(last_key, Some(ActiveKey::Cell(CellType::AnimalSomatic, _, _))) {
+                    world = IntracellularWorld::new_with_type(42, CellType::AnimalSomatic);
+                }
+                world.set_cell_cycle_stage(stage);
+                for _ in 0..6 { world.step_physics(0.033); }
+                last_key = Some(k);
+                last_triggered_tag = 0;
+            }
+            cam.yaw_rad = 0.40 + t_norm * 0.048;
+            cam.pitch_rad = 0.26 + 0.06 * (local * 0.3).sin();
+            cam.distance_um = dist;
+        } else if t_norm < 90.0 {
+            let local = t_norm - 60.0;
+            chapter_title = "Ch 3: Stinging Cnidocyte (150-Bar Harpoon)";
+            let k = ActiveKey::Cell(CellType::CnidarianCnidocyte, ImmuneCellSubtype::HscStemProgenitor, CellCycleStage::G0Quiescence);
+            if last_key != Some(k) {
+                world = IntracellularWorld::new_with_type(42, CellType::CnidarianCnidocyte);
+                world.params.turgor_pressure_mpa = 0.94;
+                world.set_cell_cycle_stage(CellCycleStage::G0Quiescence);
+                for _ in 0..6 { world.step_physics(0.04); }
+                last_key = Some(k);
+                last_triggered_tag = 0;
+            }
+            if local >= 6.0 && last_triggered_tag != 3 {
+                world.trigger_cnidocyte_discharge();
+                last_triggered_tag = 3;
+            }
+            if local < 6.0 {
+                sub_note = "Armed Capsule · Cnidocil Trigger & Minicollagen Coil";
+                cam.distance_um = 34.0;
+                cam.target_um.y = 0.5;
+            } else {
+                let u = ((local - 6.0) / 5.0).clamp(0.0, 1.0);
+                sub_note = "150-Bar Eversion (<700 ns) · Spines & Stylet Launch";
+                cam.distance_um = lerp(34.0, 54.0, u);
+                cam.target_um.y = lerp(0.5, 6.8, u);
+            }
+            cam.yaw_rad = 0.62 + local * 0.05;
+            cam.pitch_rad = 0.24;
+        } else if t_norm < 120.0 {
+            let local = t_norm - 90.0;
+            chapter_title = "Ch 4: Neuron & Glial Tissue Environment";
+            let (stage, sub, dist) = if local < 18.0 {
+                (CellCycleStage::Environment, "Myelinating Oligodendrocytes & Reactive Astrocytes", 41.0)
+            } else {
+                (CellCycleStage::Movement, "Axonal Transport & Dendritic Spine Arbor", 34.5)
+            };
+            sub_note = sub;
+            let k = ActiveKey::Cell(CellType::MammalianNeuron, ImmuneCellSubtype::HscStemProgenitor, stage);
+            if last_key != Some(k) {
+                world = IntracellularWorld::new_with_type(42, CellType::MammalianNeuron);
+                world.params.turgor_pressure_mpa = 0.85;
+                world.set_cell_cycle_stage(stage);
+                for _ in 0..8 { world.step_physics(0.04); }
+                last_key = Some(k);
+                last_triggered_tag = 0;
+            }
+            cam.yaw_rad = 0.50 + local * 0.045;
+            cam.pitch_rad = 0.26;
+            cam.distance_um = dist;
+        } else if t_norm < 150.0 {
+            let local = t_norm - 120.0;
+            chapter_title = "Ch 5: 15-Node Hematopoietic Immune Tree";
+            let (imm_sub, sub, dist) = if local < 7.0 {
+                (ImmuneCellSubtype::Neutrophil, "Neutrophil · Multilobed Nucleus & Azurophilic Granules", 33.5)
+            } else if local < 15.0 {
+                (ImmuneCellSubtype::Macrophage, "Macrophage · Phagocytic Pseudopods & Phagolysosomes", 34.0)
+            } else if local < 22.0 {
+                (ImmuneCellSubtype::CytotoxicTCell, "CD8+ Cytotoxic T Cell · Perforin/Granzyme Synapse", 34.0)
+            } else {
+                (ImmuneCellSubtype::NkCell, "NK Cell · Polarized Immunological Synapse", 33.0)
+            };
+            sub_note = sub;
+            let st = if imm_sub == ImmuneCellSubtype::NkCell { CellCycleStage::G0Quiescence } else { CellCycleStage::G1Growth };
+            let k = ActiveKey::Cell(CellType::ImmuneLeukocyte, imm_sub, st);
+            if last_key != Some(k) {
+                world = IntracellularWorld::new_with_type(42, CellType::ImmuneLeukocyte);
+                world.params.turgor_pressure_mpa = 0.82;
+                world.set_immune_subtype(imm_sub);
+                world.set_cell_cycle_stage(st);
+                for _ in 0..8 { world.step_physics(0.04); }
+                last_key = Some(k);
+                last_triggered_tag = 0;
+            }
+            cam.yaw_rad = 0.50 + local * 0.055;
+            cam.pitch_rad = 0.28;
+            cam.distance_um = dist;
+        } else if t_norm < 180.0 {
+            let local = t_norm - 150.0;
+            chapter_title = "Ch 6: Human Organ & Vascular Tissue Modes";
+            let (ct, stage, sub, trigger_beta) = if local < 8.0 {
+                (CellType::IntestinalEnterocyte, CellCycleStage::Environment, "Intestinal Enterocyte Sheet · Microvilli Brush Border", false)
+            } else if local < 15.0 {
+                (CellType::AlveolarPneumocyte, CellCycleStage::Environment, "Alveolar Pneumocyte · Blood-Air Barrier & Surfactant", false)
+            } else if local < 23.0 {
+                (CellType::Erythrocyte, CellCycleStage::Environment, "Capillary Erythrocytes · Spectrin Cortical Rheology", false)
+            } else {
+                (CellType::PancreaticBeta, CellCycleStage::G0Quiescence, "Pancreatic Beta Cell · Glucose-Triggered Insulin Exocytosis", true)
+            };
+            sub_note = sub;
+            let k = ActiveKey::Cell(ct, ImmuneCellSubtype::HscStemProgenitor, stage);
+            if last_key != Some(k) {
+                world = IntracellularWorld::new_with_type(42, ct);
+                world.params.turgor_pressure_mpa = 0.78;
+                world.set_cell_cycle_stage(stage);
+                if trigger_beta {
+                    world.trigger_lineage_action();
+                }
+                for _ in 0..10 { world.step_physics(0.04); }
+                last_key = Some(k);
+                last_triggered_tag = 0;
+            }
+            cam.apply_lineage_preset(ct, ImmuneCellSubtype::HscStemProgenitor);
+            cam.yaw_rad += (local % 8.0) * 0.06;
+            if ct == CellType::IntestinalEnterocyte || ct == CellType::AlveolarPneumocyte {
+                cam.distance_um = 41.0;
+            } else if ct == CellType::Erythrocyte {
+                cam.distance_um = 33.0;
+            }
+        } else if t_norm < 210.0 {
+            let local = t_norm - 180.0;
+            chapter_title = "Ch 7: Microscopy Stains & Optical Z-Slice";
+            let k = ActiveKey::Cell(CellType::AnimalSomatic, ImmuneCellSubtype::HscStemProgenitor, CellCycleStage::Metaphase);
+            if last_key != Some(k) {
+                world = IntracellularWorld::new_with_type(42, CellType::AnimalSomatic);
+                world.set_cell_cycle_stage(CellCycleStage::Metaphase);
+                for _ in 0..8 { world.step_physics(0.04); }
+                last_key = Some(k);
+                last_triggered_tag = 0;
+            }
+            if local < 6.0 {
+                tools_overlay = true;
+                sub_note = "Tools Radial · Confocal / Cryo-EM / Optical Sectioning";
+            } else if local < 14.0 {
+                stain_id = 1.0;
+                sub_note = "Confocal Laser Fluorescence Microscopy Mode";
+            } else if local < 22.0 {
+                stain_id = 2.0;
+                sub_note = "Cryo-EM Ultrastructural Contrast Mode";
+            } else {
+                cutaway_id = 3.0;
+                let u = ((local - 22.0) / 8.0).clamp(0.0, 1.0);
+                slice_z = lerp(-7.5, 7.5, u);
+                sub_note = "Interactive Optical Z-Slice Sweep (-7.5 to +7.5 um)";
+            }
+            cam.yaw_rad = 0.40 + local * 0.05;
+            cam.pitch_rad = 0.28;
+            cam.distance_um = 32.0;
+        } else if t_norm < 240.0 {
+            let local = t_norm - 210.0;
+            chapter_title = "Ch 8: Botanical, Protist & Algal Lineages";
+            let (ct, stage, turgor, sub) = if local < 8.0 {
+                let u = (local / 8.0).clamp(0.0, 1.0);
+                (CellType::PlantParenchyma, CellCycleStage::G1Growth, lerp(0.72, 0.08, u), "Plant Parenchyma · Osmotic Turgor Drop & Plasmolysis")
+            } else if local < 14.0 {
+                (CellType::PlantGuardCell, CellCycleStage::Environment, 0.88, "Plant Stomatal Guard Cells · Chloroplast & Vacuole Pore")
+            } else if local < 19.0 {
+                (CellType::MarineDiatom, CellCycleStage::G1Growth, 0.72, "Marine Diatom · Biogenic Silica Frustule Architecture")
+            } else if local < 25.0 {
+                (CellType::Dinoflagellate, CellCycleStage::Movement, 0.78, "Armored Dinoflagellate · Thecal Plates & Sulcus Flagella")
+            } else {
+                (CellType::CiliateParamecium, CellCycleStage::Movement, 0.70, "Ciliate Paramecium · Ciliary Wave & Contractile Vacuoles")
+            };
+            sub_note = sub;
+            let k = ActiveKey::Cell(ct, ImmuneCellSubtype::HscStemProgenitor, stage);
+            if last_key != Some(k) {
+                world = IntracellularWorld::new_with_type(42, ct);
+                world.set_cell_cycle_stage(stage);
+                world.params.turgor_pressure_mpa = turgor;
+                for _ in 0..8 { world.step_physics(0.04); }
+                last_key = Some(k);
+                last_triggered_tag = 0;
+            }
+            world.params.turgor_pressure_mpa = turgor;
+            cam.apply_lineage_preset(ct, ImmuneCellSubtype::HscStemProgenitor);
+            cam.yaw_rad += local * 0.05;
+            if ct == CellType::PlantParenchyma {
+                cam.distance_um = 32.5;
+            } else if ct == CellType::PlantGuardCell {
+                cam.yaw_rad = 0.25 + (local - 8.0) * 0.05;
+                cam.pitch_rad = 0.22;
+                cam.distance_um = 39.0;
+                cam.target_um = glam::Vec3::new(7.4, 0.0, 0.0);
+            }
+        } else if t_norm < 285.0 {
+            let local = t_norm - 240.0;
+            chapter_title = "Ch 9: Fertilization & 3D Embryo Cleavage Lab";
+            if local < 9.0 {
+                let k = ActiveKey::Cell(CellType::HumanOocyte, ImmuneCellSubtype::HscStemProgenitor, CellCycleStage::G0Quiescence);
+                if last_key != Some(k) {
+                    world = IntracellularWorld::new_with_type(42, CellType::HumanOocyte);
+                    world.params.turgor_pressure_mpa = 0.75;
+                    world.set_cell_cycle_stage(CellCycleStage::G0Quiescence);
+                    world.trigger_lineage_action();
+                    for _ in 0..10 { world.step_physics(0.05); }
+                    last_key = Some(k);
+                    last_triggered_tag = 9;
+                }
+                sub_note = "Human Oocyte · Zona Pellucida Cortical Fertilization Reaction";
+                cam.apply_lineage_preset(CellType::HumanOocyte, ImmuneCellSubtype::HscStemProgenitor);
+                cam.yaw_rad += local * 0.06;
+            } else if local < 21.0 {
+                let u = ((local - 9.0) / 12.0).clamp(0.0, 1.0);
+                let div = lerp(0.0, 5.0, u);
+                last_key = Some(ActiveKey::Embryo(CleavageStrategy::RadialHoloblastic));
+                sub_note = "Embryo Cleavage · Radial Holoblastic (Div 0 to 5)";
+                embryo_overlay = Some(EmbryoLabState {
+                    open: true,
+                    strategy: CleavageStrategy::RadialHoloblastic,
+                    division_progress: div,
+                    cutaway_half: true,
+                    ..Default::default()
+                });
+                cutaway_id = 2.0;
+                cam.yaw_rad = 0.45 + (local - 9.0) * 0.06;
+                cam.pitch_rad = 0.34;
+                cam.distance_um = 27.5;
+                cam.target_um = glam::Vec3::new(-3.2, 0.0, 0.0);
+            } else if local < 33.0 {
+                let u = ((local - 21.0) / 12.0).clamp(0.0, 1.0);
+                let div = lerp(0.0, 6.0, u);
+                last_key = Some(ActiveKey::Embryo(CleavageStrategy::DiscoidalMeroblastic));
+                sub_note = "Embryo Cleavage · Discoidal Meroblastic Blastodisc";
+                embryo_overlay = Some(EmbryoLabState {
+                    open: true,
+                    strategy: CleavageStrategy::DiscoidalMeroblastic,
+                    division_progress: div,
+                    cutaway_half: true,
+                    ..Default::default()
+                });
+                cutaway_id = 2.0;
+                cam.yaw_rad = 0.50 + (local - 21.0) * 0.06;
+                cam.pitch_rad = 0.34;
+                cam.distance_um = 27.5;
+                cam.target_um = glam::Vec3::new(-3.2, 0.0, 0.0);
+            } else {
+                let u = ((local - 33.0) / 12.0).clamp(0.0, 1.0);
+                let div = lerp(1.0, 8.0, u);
+                last_key = Some(ActiveKey::Embryo(CleavageStrategy::RotationalHoloblastic));
+                sub_note = "Embryo Cleavage · Rotational Holoblastic -> Morula & Blastocyst";
+                embryo_overlay = Some(EmbryoLabState {
+                    open: true,
+                    strategy: CleavageStrategy::RotationalHoloblastic,
+                    division_progress: div,
+                    cutaway_half: true,
+                    ..Default::default()
+                });
+                cutaway_id = 2.0;
+                cam.yaw_rad = 0.56 + (local - 33.0) * 0.06;
+                cam.pitch_rad = 0.34;
+                cam.distance_um = 27.5;
+                cam.target_um = glam::Vec3::new(-3.2, 0.0, 0.0);
+            }
+        } else {
+            let local = t_norm - 285.0;
+            chapter_title = "Ch 10: CRV Science Cellular Atlas v1.7.0";
+            sub_note = "Free · Offline · Safe Rust · Open Source (GPL-3.0)";
+            show_end_card = true;
+            let k = ActiveKey::Cell(CellType::AnimalSomatic, ImmuneCellSubtype::HscStemProgenitor, CellCycleStage::G1Growth);
+            if last_key != Some(k) {
+                world = IntracellularWorld::new_with_type(42, CellType::AnimalSomatic);
+                world.set_cell_cycle_stage(CellCycleStage::G1Growth);
+                for _ in 0..8 { world.step_physics(0.04); }
+                last_key = Some(k);
+                last_triggered_tag = 0;
+            }
+            cam.yaw_rad = 0.56 + local * 0.06;
+            cam.pitch_rad = 0.30;
+            cam.distance_um = 30.5;
+            cam.target_um = glam::Vec3::new(0.0, -1.2, 0.0);
+        }
+
+        let empty_verts: &[SurfaceVertex] = &[];
+        let empty_idx: &[u32] = &[];
+        let (active_label, stage_opt, rms_um_s, re_val, sim_t, ov, oi, mv, mi, mver) = if let Some(ref em_st) = embryo_overlay {
+            assemble_embryo_scene_3d(em_st, &mut scene);
+            (
+                "Embryo Cleavage Lab".to_string(),
+                Some(em_st.strategy.title().to_string()),
+                0.0_f32,
+                0.0_f32,
+                real_t,
+                empty_verts,
+                empty_idx,
+                empty_verts,
+                empty_idx,
+                0u64,
+            )
+        } else {
+            world.step_physics(1.0 / fps as f32);
+            assemble_scene_3d(&world, None, &mut scene);
+            mem_cache.update_if_needed(&world);
+            (
+                world.params.cell_type.short_label().to_string(),
+                Some(world.cycle.current_stage().short_code().to_string()),
+                world.fluid.rms_speed_um_s,
+                world.fluid.reynolds_number,
+                world.sim_time_s as f32,
+                mem_cache.opaque_vertices.as_slice(),
+                mem_cache.opaque_indices.as_slice(),
+                mem_cache.vertices.as_slice(),
+                mem_cache.indices.as_slice(),
+                mem_cache.version,
+            )
+        };
+
+        let em_open = embryo_overlay.is_some();
+        let atlas_open = atlas_overlay.is_some();
+        let time_cur = format!("{:02}:{:02}", elapsed_s / 60, elapsed_s % 60);
+        let time_tot = format!("{:02}:{:02}", total_seconds / 60, total_seconds % 60);
+
+        render_composite_frame_to_offscreen(
+            &device,
+            &queue,
+            &mut res,
+            &mut egui_renderer,
+            &egui_ctx,
+            w,
+            h,
+            &cam,
+            cutaway_id,
+            sim_t,
+            stain_id,
+            slice_z,
+            &scene,
+            ov,
+            oi,
+            mv,
+            mi,
+            mver,
+            f == 0,
+            &|ctx| {
+                draw_snapshot_top_header(
+                    ctx,
+                    &active_label,
+                    stage_opt.as_deref(),
+                    atlas_open,
+                    tools_overlay,
+                    em_open,
+                );
+                if let Some(view_init) = atlas_overlay {
+                    let mut v = view_init;
+                    let _ = draw_cell_atlas_radial(ctx, world.params.cell_type, world.params.immune_subtype, &mut v);
+                }
+                if tools_overlay {
+                    let _ = draw_tools_radial(ctx, false, false, false, false, false, true, true, false);
+                }
+                if let Some(ref st_copy) = embryo_overlay {
+                    let mut ui_st = EmbryoLabState {
+                        open: true,
+                        strategy: st_copy.strategy,
+                        division_progress: st_copy.division_progress,
+                        cutaway_half: st_copy.cutaway_half,
+                        ..Default::default()
+                    };
+                    let _ = draw_embryo_overlay(ctx, &mut ui_st);
+                }
+
+                egui::Area::new(egui::Id::new("gameplay_chapter_hud"))
+                    .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(24.0, -24.0))
+                    .show(ctx, |ui| {
+                        egui::Frame::NONE
+                            .fill(egui::Color32::from_rgba_unmultiplied(10, 18, 34, 218))
+                            .stroke(egui::Stroke::new(1.2, egui::Color32::from_rgba_unmultiplied(56, 189, 248, 175)))
+                            .corner_radius(egui::CornerRadius::same(10))
+                            .inner_margin(egui::Margin::symmetric(16, 11))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    egui::RichText::new(chapter_title)
+                                        .size(20.0)
+                                        .strong()
+                                        .color(egui::Color32::WHITE),
+                                );
+                                ui.label(
+                                    egui::RichText::new(sub_note)
+                                        .size(14.5)
+                                        .color(egui::Color32::from_rgb(125, 211, 252)),
+                                );
+                                let tel = if em_open {
+                                    format!("{active_label}  |  {}  |  {time_cur} / {time_tot}", stage_opt.as_deref().unwrap_or(""))
+                                } else {
+                                    format!(
+                                        "{active_label} ({})  |  Stokes RMS {rms_um_s:.3} um/s  |  Re {re_val:.2e}  |  {time_cur} / {time_tot}",
+                                        stage_opt.as_deref().unwrap_or("")
+                                    )
+                                };
+                                ui.label(
+                                    egui::RichText::new(tel)
+                                        .size(13.0)
+                                        .color(egui::Color32::from_rgb(196, 214, 232)),
+                                );
+                            });
+                    });
+
+                if show_end_card {
+                    egui::Area::new(egui::Id::new("gameplay_outro_card"))
+                        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 20.0))
+                        .show(ctx, |ui| {
+                            egui::Frame::NONE
+                                .fill(egui::Color32::from_rgba_unmultiplied(8, 16, 30, 232))
+                                .stroke(egui::Stroke::new(1.5, egui::Color32::from_rgb(56, 189, 248)))
+                                .corner_radius(egui::CornerRadius::same(14))
+                                .inner_margin(egui::Margin::symmetric(34, 24))
+                                .show(ui, |ui| {
+                                    ui.vertical_centered(|ui| {
+                                        ui.label(
+                                            egui::RichText::new("CRV SCIENCE · CELLULAR ATLAS v1.7.0")
+                                                .size(28.0)
+                                                .strong()
+                                                .color(egui::Color32::WHITE),
+                                        );
+                                        ui.add_space(6.0);
+                                        ui.label(
+                                            egui::RichText::new("32 Living Cell Lineages · Embryo Cleavage · 39 Organelles · Safe Rust")
+                                                .size(18.0)
+                                                .color(egui::Color32::from_rgb(56, 189, 248)),
+                                        );
+                                        ui.add_space(8.0);
+                                        ui.label(
+                                            egui::RichText::new("crvscience.com/apps   ·   itch.io   ·   GitHub (GPL-3.0)   ·   DOI: 10.5281/zenodo.24910403")
+                                                .size(15.5)
+                                                .color(egui::Color32::from_rgb(214, 228, 244)),
+                                        );
+                                    });
+                                });
+                        });
+                }
+            },
+        )?;
+
+        let mut copy_enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        copy_enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &res.offscreen_color_tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback_buf,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(bytes_per_row),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit(Some(copy_enc.finish()));
+
+        let slice = readback_buf.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        device.poll(wgpu::Maintain::Wait);
+        rx.recv()
+            .map_err(|e| format!("readback recv error at frame {f}: {e}"))?
+            .map_err(|e| format!("buffer map failed at frame {f}: {e}"))?;
+        {
+            let mapped = slice.get_mapped_range();
+            writer
+                .write_all(&mapped[..frame_byte_len as usize])
+                .map_err(|e| format!("ffmpeg stdin write failed at frame {f}: {e}"))?;
+        }
+        readback_buf.unmap();
+
+        if (f + 1) % report_every == 0 || f + 1 == total_frames {
+            let pct = ((f + 1) as f64 / total_frames as f64) * 100.0;
+            println!("  [{pct:>5.1}%] frame {}/{} ({chapter_title})", f + 1, total_frames);
+        }
+    }
+
+    writer
+        .flush()
+        .map_err(|e| format!("ffmpeg stdin flush error: {e}"))?;
+    drop(writer);
+    let status = child
+        .wait()
+        .map_err(|e| format!("ffmpeg wait failed: {e}"))?;
+    if !status.success() {
+        return Err(format!("ffmpeg exited with non-zero status: {status}"));
+    }
+
+    println!("Saved hardware WGPU gameplay MP4 -> {}", out_mp4.display());
+    Ok(())
+}
