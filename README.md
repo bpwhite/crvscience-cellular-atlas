@@ -1,38 +1,83 @@
-# CytoHearth v1.6.0 — 7-Lineage 3D Eukaryotic & Apicomplexan Intracellular Workstation (Safe Rust)
+# Cellular Atlas (CytoHearth v1.7.0)
 
-**CytoHearth** (`cyto-hearth` v1.6.0) is a safe-Rust (`forbid(unsafe_code)` on desktop) high-resolution 3D `wgpu 24.0` PBR/subsurface intracellular simulator and undergraduate/graduate biology workstation modeling **seven iconic eukaryotic cell types — Apicomplexan Zoite (*Toxoplasma gondii* Tachyzoite), Ciliate Alveolate (*Paramecium caudatum*), Multipolar Mammalian Neuron (`G0` Spiking + Neurogenesis), Free-Living Lobose Protist (*Amoeba proteus*), Fungal Budding Yeast (*Saccharomyces cerevisiae*), Generic Mesophyll Plant Cell, and Mammalian Somatic Animal Cell** — with coupled low-Reynolds-number incompressible Stokes cytosolic fluid dynamics, `Ca2+`-triggered 14-fiber tubulin conoid extrusion, `TgMyoA` glideosome & `RON2–AMA1` moving-junction propulsion, four-membrane apicoplast & single lasso mitochondrion, internal twin daughter budding (**endodyogeny**), **39 unique biologically meaningful organelle colors**, **Organelle Study Cards**, **7 Guided Lab Protocols**, **14-question Self-Check Quiz**, and a togglable 10-stage cell/division cycle (`G0` through `Cytokinesis`).
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Rust Safe](https://img.shields.io/badge/Rust-forbid(unsafe__code)%20desktop-orange.svg)](#safety--verification)
+[![Zenodo Concept DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.24910403-informational.svg)](https://doi.org/10.5281/zenodo.24910403)
+[![CRV Science Apps Hub](https://img.shields.io/badge/CRV%20Science-Apps%20Hub-14b8a6.svg)](https://crvscience.com/apps)
 
-## Quick Start
+**Cellular Atlas** (`cyto-hearth` v1.7.0) is a real-time, safe-Rust (`#![cfg_attr(not(target_os = "android"), forbid(unsafe_code))]`) 3D `wgpu 24.0` PBR/subsurface and `eframe`/`egui 0.31` workstation simulating **32 prokaryotic, protist, fungal, plant, specialized human/animal tissue, and embryonic cleavage lineages**, **15 bifurcating hematopoietic immune subtypes**, **39 semantically colored organelle compartments**, coupled **low-Reynolds-number incompressible Stokes cytosolic fluid dynamics**, **Radial Atlas**, **Cell Codex**, **Guided Tour**, **17 Guided Labs**, **Student Bot**, and **SQLite WAL** persistence.
+
+![Cellular Atlas Workbench](validation/headless_screenshot.png)
+
+---
+
+## Quick Start (Desktop, Headless CLI & Android)
 
 ```bash
-# Launch the interactive 3D eframe/egui 0.31 + wgpu 24.0 desktop workstation (defaults to Apicomplexan Tachyzoite)
+# Launch interactive 3D wgpu + egui desktop workstation
 cargo run --release
 
-# Launch directly in Apicomplexan, Paramecium, Neuron, Amoeba proteus, Budding Yeast, Plant, or Animal mode
-cargo run --release -- --cell-type apicomplexan --stage g1
-cargo run --release -- --cell-type paramecium --stage g1
-cargo run --release -- --cell-type neuron --stage g0
-cargo run --release -- --cell-type amoeba --stage g1
-cargo run --release -- --cell-type yeast --stage anaphase
-cargo run --release -- --cell-type plant --stage cytokinesis
+# Launch specific cellular lineages & physiological stages
 cargo run --release -- --cell-type animal --stage metaphase
+cargo run --release -- --cell-type immune --immune-subtype macrophage
+cargo run --release -- --cell-type apicomplexan --stage g1
+cargo run --release -- --cell-type neuron --stage g0
+cargo run --release -- --cell-type human-egg --stage g0
 
-# Run the full 7-Lineage biophysical, 3D scene & knowledge-base test suite
-cargo test
+# Run full 73-test offline verification suite (--release)
+cargo test --offline --release
 
-# Benchmark 7-lineage physics throughput (PC High vs. Android Balanced) & offscreen wgpu GPU frame time
+# Export deterministic 32-lineage SHA-256 verification digest (JSON or CSV)
+cargo run --release -- --digest-json validation/cellular_atlas_validation_summary.json
+cargo run --release -- --digest-csv validation/cellular_atlas_digest.csv
+
+# Run physics & offscreen GPU wgpu benchmarks across all lineages
 cargo run --release -- --benchmark
-cargo run --release -- --gpu-benchmark
+cargo run --release -- --gpu-benchmark --gpu-snapshot out.png
 
-# Build & install the signed Android arm64-v8a Vulkan APK (requires Android SDK 36 & NDK r27)
+# Build & install signed Android arm64-v8a Vulkan APK (Android SDK 36 & NDK r27)
 powershell -ExecutionPolicy Bypass -File .\tools\build_android_apk.ps1 -Install
 ```
 
-## Grounded Primary Literature Sources
+---
 
-1. **Apicomplexan Parasitic Alveolate — *Toxoplasma gondii* Tachyzoite**:
-   - Crescent/bow-shaped tachyzoite (`~5–7 µm × 2 µm`, `~16 µm³`, haploid `1C` `~80 Mb` genome), `380 nm` spiral-tubulin **Conoid** (`14` comma-shaped 9-protofilament tubulin fibers, `2` preconoidal rings, `2` `~400 nm` intraconoidal MTs), **Apical Polar Ring (`APR`)** MTOC, and **22 counterclockwise helical subpellicular microtubules (`SPMTs`)** spanning two-thirds of the parasite body: [PMC2173456](https://pmc.ncbi.nlm.nih.gov/articles/PMC2173456/), [PMC99006](https://pmc.ncbi.nlm.nih.gov/articles/PMC99006/), [PMC10063558](https://pmc.ncbi.nlm.nih.gov/articles/PMC10063558/), [PMC10774369](https://pmc.ncbi.nlm.nih.gov/articles/PMC10774369/), & [PMC12663574](https://pmc.ncbi.nlm.nih.gov/articles/PMC12663574/).
-   - Trimembranous **Inner Membrane Complex (`IMC`)** sutured alveoli (`alveolins`, `AC9/AC10`, lateral **micropore**, posterior `MORN1` **basal complex**), **`TgMyoA–MLC1–GAP40/45/50` glideosome** (`5.2 µm/s` myosin velocity, `1–10 µm/s` helical gliding, paralyzed by **Cytochalasin D**), and sequential secretion from **micronemes (`MIC2`, `AMA1`)**, **10–12 club-shaped rhoptries (`ROP`/`RON` Moving Junction)**, & **dense granules (`GRA1–8`)**: [PMC125985](https://pmc.ncbi.nlm.nih.gov/articles/PMC125985/), [PMC3954763](https://pmc.ncbi.nlm.nih.gov/articles/PMC3954763/), [PMC7228768](https://pmc.ncbi.nlm.nih.gov/articles/PMC7228768/), [PMC8667916](https://pmc.ncbi.nlm.nih.gov/articles/PMC8667916/), & [PMC7365478](https://pmc.ncbi.nlm.nih.gov/articles/PMC7365478/).
-   - **Four-membrane Apicoplast** (`APP1/APP3` & `DrpA` partitioning), single peripheral lasso mitochondrion, single apical Golgi stack, `MORN1` **centrocone** closed mitosis, and internal twin daughter budding (**endodyogeny**, `Rab11A` maturation): [PMC13639030](https://pmc.ncbi.nlm.nih.gov/articles/PMC13639030/), [PMC1904476](https://pmc.ncbi.nlm.nih.gov/articles/PMC1904476/), [PMC8072463](https://pmc.ncbi.nlm.nih.gov/articles/PMC8072463/), [PMC12421850](https://pmc.ncbi.nlm.nih.gov/articles/PMC12421850/), [PMC12589591](https://pmc.ncbi.nlm.nih.gov/articles/PMC12589591/), & [PMC2622761](https://pmc.ncbi.nlm.nih.gov/articles/PMC2622761/).
-2. **Ciliate Alveolate — *Paramecium caudatum***: [PMC8208649](https://pmc.ncbi.nlm.nih.gov/articles/PMC8208649/), [PMC8964087](https://pmc.ncbi.nlm.nih.gov/articles/PMC8964087/), [PMC3907369](https://pmc.ncbi.nlm.nih.gov/articles/PMC3907369/), [PMC2107619](https://pmc.ncbi.nlm.nih.gov/articles/PMC2107619/), [PMC11839807](https://pmc.ncbi.nlm.nih.gov/articles/PMC11839807/), & [PMC11334263](https://pmc.ncbi.nlm.nih.gov/articles/PMC11334263/).
-3. **Neuron, *Amoeba proteus*, Yeast, Plant & Animal Cells**: [PMC5992072](https://pmc.ncbi.nlm.nih.gov/articles/PMC5992072/), [PMC1415296](https://pmc.ncbi.nlm.nih.gov/articles/PMC1415296/), [PMC2275677](https://pmc.ncbi.nlm.nih.gov/articles/PMC2275677/), [PMC2222239](https://pmc.ncbi.nlm.nih.gov/articles/PMC2222239/), [PMC151065](https://pmc.ncbi.nlm.nih.gov/articles/PMC151065/), & [BNID 105906](https://bionumbers.hms.harvard.edu/bionumber.aspx?s=n&v=2&id=105906).
+## Thirty-Two Cellular Lineages & Capabilities
+
+- **Core Division & Protists**: `Animal Somatic (Mitosis)`, `Animal Meiosis (2n -> 4x1n)`, `Immune Leukocyte (15-node HSC Tree)`, `Plant Parenchyma`, `Plant Guard Cell`, `Fungal Budding Yeast`, `Amoeba proteus`, `Paramecium caudatum`, `Apicomplexan Tachyzoite (Toxoplasma gondii)`, `Marine Diatom`, `Dinoflagellate`, `Euglena`.
+- **Specialized Tissue, Endocrine & Blood**: `Mammalian Neuron`, `Osteocyte`, `Skeletal Myocyte`, `Intestinal Enterocyte`, `Alveolar Pneumocyte`, `Cnidarian Cnidocyte`, `Erythrocyte`, `Platelet`, `Photoreceptor`, `Cardiomyocyte`, `Spermatozoon`, `Hepatocyte`, `Pancreatic Beta`, `Inner Ear Hair Cell`, `Adipocyte (White / Brown UCP1)`.
+- **Microbial & Embryonic Cleavage**: `Bacterium`, `Cyanobacterium`, `Archaeon`, `Human Oocyte (cortical Ca2+ wave)`, `Reptile Ovum (blastodisc cleavage)`.
+
+Full hotkey mappings (`Space`, `R`, `F`, `M`, `G`, `T`, `C`, `V`, `L`, `[` / `]`, `H` / `F1`, `Esc`) and CLI flags are documented in [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md).
+
+---
+
+## Documentation, Validation & Software Preprint
+
+- **User Guide & Hotkeys**: [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)
+- **Scientific & Numerical Methods**: [`docs/SCIENTIFIC_METHODS.md`](docs/SCIENTIFIC_METHODS.md)
+- **Validation Report**: [`validation/README.md`](validation/README.md) (`73 passed; 0 failed` under `cargo test --offline --release`: `69` core simulation + `4` headless digest/SHA-256 tests; `0` production `.unwrap()` calls)
+- **Software Preprint Archive**: [`Preprints/README.md`](Preprints/README.md) (`APP-PREPRINT-27`)
+- **CRV Science Apps Hub**: [https://crvscience.com/apps](https://crvscience.com/apps)
+
+---
+
+## Citation
+
+If you use Cellular Atlas (CytoHearth) in academic work, please cite the Zenodo Concept DOI (`10.5281/zenodo.24910403`):
+
+```bibtex
+@software{white_2026_cellular_atlas,
+  author       = {White, Bryan P.},
+  title        = {{Cellular Atlas (CytoHearth)}: Real-Time Safe-Rust 3D PBR Simulation of Thirty-Two Cellular Lineages, Stokes Cytosolic Fluid Dynamics, and Embryo Cleavage},
+  month        = dec,
+  year         = 2026,
+  publisher    = {CRV Science Labs / Zenodo},
+  version      = {1.7.0},
+  doi          = {10.5281/zenodo.24910403},
+  url          = {https://doi.org/10.5281/zenodo.24910403}
+}
+```
+
+## License
+
+Copyright (C) 2026 CRV Science Network ([https://crvscience.com](https://crvscience.com)). Licensed under the **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`). See [`LICENSE`](LICENSE).

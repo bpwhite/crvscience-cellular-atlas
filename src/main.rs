@@ -2,7 +2,7 @@
 
 use clap::Parser;
 use cyto_hearth::cell_cycle::CellCycleStage;
-use cyto_hearth::cli::{run_benchmark, run_headless, run_student_bot, CliArgs};
+use cyto_hearth::cli::{run_benchmark, run_digest, run_headless, run_student_bot, CliArgs};
 use cyto_hearth::gpu_renderer::{
     render_play_store_assets, render_ui_menu_snapshots, run_offscreen_gpu_benchmark,
 };
@@ -12,6 +12,11 @@ use cyto_hearth::physics::{IntracellularWorld, PerformanceProfile};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = CliArgs::parse();
+
+    if args.digest_json.is_some() || args.digest_csv.is_some() {
+        run_digest(&args)?;
+        return Ok(());
+    }
 
     if args.benchmark {
         run_benchmark()?;
@@ -63,7 +68,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         viewport: egui::ViewportBuilder::default()
             .with_title("CRV Science Cell Atlas v1.7 — 32-Lineage 3D Cellular Biology Workstation")
             .with_inner_size([1460.0, 900.0])
-            .with_min_inner_size([1024.0, 680.0]),
+            .with_min_inner_size([1024.0, 680.0])
+            .with_icon(cyto_hearth::icon::app_egui_icon()),
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };

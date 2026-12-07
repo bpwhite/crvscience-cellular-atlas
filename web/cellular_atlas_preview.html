@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Cellular Atlas (CytoHearth v1.7.0) — 32-Lineage 3D Cell Biology Workstation</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1600px;
+      height: 1000px;
+      overflow: hidden;
+      background: #090e1a;
+      color: #e2e8f0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+    .app-shell {
+      display: grid;
+      grid-template-rows: 40px 32px 1fr 28px;
+      width: 1600px;
+      height: 1000px;
+      background: #0b1120;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 18px;
+      background: #101727;
+      border-bottom: 1px solid #1e293b;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: 0.04em;
+      color: #2dd4bf;
+    }
+    .menu-items {
+      display: flex;
+      gap: 16px;
+      font-size: 12px;
+      color: #cbd5e1;
+      margin-left: 22px;
+    }
+    .badge-pill {
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: rgba(45, 212, 191, 0.13);
+      color: #5eead4;
+      border: 1px solid rgba(45, 212, 191, 0.35);
+    }
+    .lineage-tabs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 14px;
+      background: #0e1628;
+      border-bottom: 1px solid #1e293b;
+      font-size: 11px;
+      overflow: hidden;
+    }
+    .tab {
+      padding: 3px 9px;
+      border-radius: 5px;
+      color: #94a3b8;
+      background: #162035;
+      border: 1px solid #24334f;
+      white-space: nowrap;
+    }
+    .tab.active {
+      color: #082f2c;
+      background: #2dd4bf;
+      border-color: #2dd4bf;
+      font-weight: 700;
+    }
+    .workspace {
+      display: grid;
+      grid-template-columns: 290px 1fr 330px;
+      height: 100%;
+    }
+    .dock-left, .dock-right {
+      background: #0f1729;
+      padding: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .dock-left { border-right: 1px solid #1e293b; }
+    .dock-right { border-left: 1px solid #1e293b; }
+    .dock-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #5eead4;
+    }
+    .panel-card {
+      background: #0a101d;
+      border: 1px solid #21304c;
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .panel-card h3 {
+      font-size: 12px;
+      font-weight: 600;
+      color: #f8fafc;
+      margin-bottom: 7px;
+    }
+    .param-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: #cbd5e1;
+      margin-bottom: 5px;
+    }
+    .slider-track {
+      width: 100%;
+      height: 6px;
+      background: #1e293b;
+      border-radius: 99px;
+      margin-bottom: 7px;
+      overflow: hidden;
+    }
+    .slider-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #14b8a6, #38bdf8);
+      border-radius: 99px;
+    }
+    .metric-line {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      padding: 4px 0;
+      border-bottom: 1px solid #162138;
+    }
+    .metric-line:last-child { border-bottom: none; }
+    .metric-val {
+      font-family: "JetBrains Mono", Consolas, monospace;
+      color: #5eead4;
+      font-weight: 600;
+    }
+    .metric-val.amber { color: #fbbf24; }
+    .metric-val.sky { color: #38bdf8; }
+    .metric-val.violet { color: #c084fc; }
+    .center-stage {
+      display: grid;
+      grid-template-rows: 34px 1fr 226px;
+      gap: 10px;
+      padding: 12px 14px;
+      background: #080d18;
+    }
+    .stage-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #11192c;
+      border: 1px solid #23314d;
+      border-radius: 7px;
+      padding: 0 12px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .hero-frame {
+      position: relative;
+      background: #060a14;
+      border: 1px solid #243657;
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .hero-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .hero-overlay {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      background: rgba(9, 14, 26, 0.84);
+      border: 1px solid rgba(94, 234, 212, 0.35);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 11px;
+    }
+    .sub-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .sub-card {
+      position: relative;
+      background: #060a14;
+      border: 1px solid #243657;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .sub-card img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .sub-label {
+      position: absolute;
+      bottom: 8px;
+      left: 8px;
+      right: 8px;
+      background: rgba(9, 14, 26, 0.88);
+      border: 1px solid #243657;
+      border-radius: 5px;
+      padding: 4px 8px;
+      font-size: 11px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .statusbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      background: #101727;
+      border-top: 1px solid #1e293b;
+      font-size: 11px;
+      color: #94a3b8;
+    }
+    .mono { font-family: "JetBrains Mono", Consolas, monospace; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div class="topbar">
+      <div style="display:flex;align-items:center;">
+        <div class="brand">
+          <svg width="20" height="20" viewBox="0 0 64 64">
+            <rect x="4" y="4" width="56" height="56" rx="14" fill="#0d1e30" stroke="#2dd4bf" stroke-width="2.5"/>
+            <circle cx="32" cy="32" r="20" fill="rgba(45,212,191,0.12)" stroke="#2dd4bf" stroke-width="2.8"/>
+            <circle cx="29" cy="30" r="8" fill="rgba(192,132,252,0.45)" stroke="#c084fc" stroke-width="2"/>
+            <circle cx="43" cy="24" r="3" fill="#fb923c"/>
+            <circle cx="20" cy="41" r="2.8" fill="#fb923c"/>
+            <circle cx="41" cy="43" r="2.8" fill="#34d399"/>
+          </svg>
+          CELLULAR ATLAS (CYTOHEARTH v1.7.0)
+        </div>
+        <div class="menu-items">
+          <span>Radial Atlas</span><span>Cell Codex</span><span>Guided Tour</span><span>17 Guided Labs</span><span>Student Bot</span><span>Help (F1)</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <span class="badge-pill">32 Cell Lineages • 39 Organelles</span>
+        <span class="badge-pill">Stokes Fluid Re ~ 1e-5</span>
+        <span class="badge-pill" style="color:#fbbf24;border-color:rgba(251,191,36,0.4);background:rgba(251,191,36,0.1);">wgpu 24.0 PBR + SQLite WAL</span>
+      </div>
+    </div>
+
+    <div class="lineage-tabs">
+      <span class="tab active">Animal Mitosis (G1)</span>
+      <span class="tab">Animal Meiosis</span>
+      <span class="tab">Immune 15-Tree</span>
+      <span class="tab">Plant Mesophyll</span>
+      <span class="tab">Yeast Budding</span>
+      <span class="tab">Amoeba proteus</span>
+      <span class="tab">Paramecium</span>
+      <span class="tab">T. gondii</span>
+      <span class="tab">Neuron (G0)</span>
+      <span class="tab">Enterocyte Env</span>
+      <span class="tab">Cardiomyocyte</span>
+      <span class="tab">Human Oocyte</span>
+      <span class="tab">+20 Lineages</span>
+    </div>
+
+    <div class="workspace">
+      <div class="dock-left">
+        <div class="dock-title">Biophysical Parameters &amp; Cell Cycle</div>
+
+        <div class="panel-card">
+          <h3>Active Compartment Solver</h3>
+          <div class="param-row"><span>Cytosol Viscosity</span><span class="mono" style="color:#5eead4;">2.00 cP</span></div>
+          <div class="slider-track"><div class="slider-fill" style="width:40%"></div></div>
+          <div class="param-row"><span>Intracellular ATP</span><span class="mono" style="color:#5eead4;">3.00 mM</span></div>
+          <div class="slider-track"><div class="slider-fill" style="width:60%"></div></div>
+          <div class="param-row"><span>Turgor / Drive</span><span class="mono" style="color:#fbbf24;">0.65 norm</span></div>
+          <div class="slider-track"><div class="slider-fill" style="width:65%"></div></div>
+          <div class="param-row"><span>Cell Cycle Stage</span><span class="mono" style="color:#38bdf8;">G1 -> Mitosis</span></div>
+          <div class="param-row"><span>Profile</span><span class="mono">Desktop High</span></div>
+        </div>
+
+        <div class="panel-card">
+          <h3>Stochastic Organelle Roster</h3>
+          <div class="metric-line"><span>Mobile Organelles</span><span class="metric-val">170 active</span></div>
+          <div class="metric-line"><span>Semantic Compartments</span><span class="metric-val sky">39 LUT</span></div>
+          <div class="metric-line"><span>Immune Subtypes</span><span class="metric-val violet">15 HSC tree</span></div>
+          <div class="metric-line"><span>Embryo Cleavage Modes</span><span class="metric-val amber">6 modes</span></div>
+        </div>
+
+        <div class="panel-card">
+          <h3>32-Lineage Digest Benchmarks</h3>
+          <div class="metric-line"><span>Animal (L = 20 um)</span><span class="metric-val">1.22 um/s</span></div>
+          <div class="metric-line"><span>Plant Cyclosis (30 um)</span><span class="metric-val sky">2.78 um/s</span></div>
+          <div class="metric-line"><span>Amoeba proteus (350 um)</span><span class="metric-val amber">2.66 um/s</span></div>
+          <div class="metric-line"><span>Neuron Soma (22 um)</span><span class="metric-val violet">1.73 um/s</span></div>
+          <div class="metric-line"><span>Reptile Ovum (18 mm)</span><span class="metric-val">Re 1.77e-2</span></div>
+        </div>
+      </div>
+
+      <div class="center-stage">
+        <div class="stage-header">
+          <span>[3D Viewport] Mammalian Somatic Cutaway &amp; Low-Re Stokes Fluid Visualization (wgpu 24.0)</span>
+          <span class="mono" style="font-size:11px;color:#5eead4;">RMS = 1.2203 um/s | Re = 8.59e-6</span>
+        </div>
+
+        <div class="hero-frame">
+          <img src="../store/screenshots/desktop/01-animal-cutaway.jpg" alt="Animal Cell Cutaway 3D Render" />
+          <div class="hero-overlay">
+            <div style="font-weight:700;color:#5eead4;">Animal Somatic Cell — Cutaway PBR + Motor Tracks</div>
+            <div class="mono" style="color:#cbd5e1;">Delta psi_m = -164.2 mV | Lysosome pH = 4.75 | 170 organelles</div>
+          </div>
+        </div>
+
+        <div class="sub-grid">
+          <div class="sub-card">
+            <img src="../store/screenshots/desktop/02-enterocyte-env.jpg" alt="Intestinal Enterocyte Tissue Environment" />
+            <div class="sub-label">
+              <span style="font-weight:600;">Intestinal Enterocyte Tissue Sheet</span>
+              <span class="mono" style="color:#fbbf24;">Brush Border Microvilli</span>
+            </div>
+          </div>
+          <div class="sub-card">
+            <img src="../store/screenshots/desktop/04-confocal-metaphase.jpg" alt="Confocal Fluorescence Metaphase Spindle" />
+            <div class="sub-label">
+              <span style="font-weight:600;">Confocal Fluorescence Metaphase</span>
+              <span class="mono" style="color:#5eead4;">Bipolar Spindle + Chromatids</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="dock-right">
+        <div class="dock-title">Bioenergetics &amp; Verification Telemetry</div>
+
+        <div class="panel-card">
+          <h3>Cellular Bioenergetics</h3>
+          <div class="metric-line"><span>Mito Membrane Potential</span><span class="metric-val amber">164.18 mV</span></div>
+          <div class="metric-line"><span>Lysosome Luminal pH</span><span class="metric-val">4.754</span></div>
+          <div class="metric-line"><span>ATP Production Rate</span><span class="metric-val sky">0.445 mM/s</span></div>
+          <div class="metric-line"><span>Fluid Grid Resolution</span><span class="metric-val">20^3 Stokes</span></div>
+        </div>
+
+        <div class="panel-card">
+          <h3>Offline Quality &amp; Safety Audit</h3>
+          <div class="metric-line"><span>Rust Release Test Suite</span><span class="metric-val">73 passed, 0 failed</span></div>
+          <div class="metric-line"><span>Simulation Invariants</span><span class="metric-val sky">69 passed</span></div>
+          <div class="metric-line"><span>Validation Harness</span><span class="metric-val sky">4 passed</span></div>
+          <div class="metric-line"><span>Safety Policy (Desktop)</span><span class="metric-val">forbid(unsafe_code)</span></div>
+          <div class="metric-line"><span>Prod Unwrap Calls</span><span class="metric-val">0</span></div>
+        </div>
+
+        <div class="panel-card">
+          <h3>Reproducible Provenance</h3>
+          <div class="metric-line"><span>Lineages Verified</span><span class="metric-val amber">32 / 32 PASS</span></div>
+          <div class="metric-line"><span>Validation Digest</span><span class="metric-val">FIPS 180-4 SHA-256</span></div>
+          <div class="metric-line"><span>SHA-256 Prefix</span><span class="metric-val sky">6997192b433d</span></div>
+          <div class="metric-line"><span>Play / Desktop Parity</span><span class="metric-val violet">Android + Win/Linux</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="statusbar">
+      <span>Cellular Atlas (CytoHearth v1.7.0) — Safe Rust wgpu 3D + Incompressible Stokes Fluid + Radial Atlas + 17 Guided Labs</span>
+      <span class="mono">Digest SHA-256: 6997192b433d4041...735d34 • 32/32 Lineages PASS</span>
+    </div>
+  </div>
+</body>
+</html>

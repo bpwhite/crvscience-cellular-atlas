@@ -2,8 +2,8 @@
 name = "cyto-hearth"
 version = "1.7.0"
 edition = "2021"
-authors = ["Bryan White <CRV Science>"]
-description = "High-resolution 3D 15-Lineage Eukaryotic & Blood (Animal Mitosis & Meiosis, Neuron, 15-node Immune Tree, Plant, Yeast, Amoeba, Paramecium, Erythrocyte, Osteocyte, Myocyte, Enterocyte, Alveolar Pneumocyte, Cnidocyte, & Apicomplexan) intracellular simulation with Radial Atlas, Cell Codex, Guided Tour, and 17 Guided Labs."
+authors = ["Bryan P. White <https://crvscience.com>"]
+description = "High-resolution 3D 32-Lineage Eukaryotic, Microbial & Embryo Cleavage cellular biology workstation (Animal Mitosis & Meiosis, Neuron, 15-node Immune Tree, Plant, Guard Cell, Yeast, Amoeba, Paramecium, Apicomplexan, Diatom, Dinoflagellate, Euglena, Bacterium, Cyanobacterium, Archaeon, Erythrocyte, Platelet, Osteocyte, Cardiomyocyte, Myocyte, Enterocyte, Alveolar Pneumocyte, Photoreceptor, Hepatocyte, Pancreatic Beta, Hair Cell, Adipocyte, Spermatozoon, Human Oocyte, Reptile Ovum & Cnidocyte) with Stokes cytosolic fluid dynamics, wgpu PBR rendering, Radial Atlas, Cell Codex, Guided Tour, and Student Bot."
 license = "GPL-3.0-or-later"
 homepage = "https://crvscience.com/apps"
 repository = "https://github.com/bpwhite/crvscience-cellular-atlas"
@@ -51,3 +51,4 @@ eframe = { version = "0.31", default-features = false, features = [
 opt-level = 3
 lto = "thin"
 codegen-units = 1
+strip = "symbols"

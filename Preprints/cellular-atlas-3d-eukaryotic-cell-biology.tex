@@ -1,0 +1,27 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=0.65in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{hyperref}
+
+\title{\textbf{Cellular Atlas (CytoHearth): Real-Time Safe-Rust 3D PBR Simulation of Thirty-Two Cellular Lineages, Stokes Cytosolic Fluid Dynamics, and Embryo Cleavage}}
+\author{Bryan P. White (ORCID: \href{https://orcid.org/0000-0003-4191-3511}{0000-0003-4191-3511}) \\ CRV Science Labs \\ \small CRV Science Apps Hub: \url{https://crvscience.com/apps} \\ \small DOI: \href{https://doi.org/10.5281/zenodo.24910403}{10.5281/zenodo.24910403}}
+\date{November 2026 \\ \small Preprint ID: APP-PREPRINT-27 (v1.7.0 Software Preprint) \\ \small Categories: q-bio.CB \textbullet{} physics.bio-ph \textbullet{} cs.GR}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Cellular Atlas (CytoHearth v1.7.0) is an open-source, cross-platform safe-Rust 3D wgpu PBR and egui cell-biology workstation simulating thirty-two cellular lineages across eukaryotes, specialized tissues, prokaryotes, and embryonic cleavage eggs. Coupled low-Reynolds-number incompressible Stokes fluid dynamics, CDK1-Cyclin B checkpoint morphogenesis, mitochondrial bioenergetics, 39 semantic organelle compartments, Radial Atlas, Cell Codex, 17 Guided Labs, and FIPS 180-4 SHA-256 verification digests pass all 73 release tests offline without unsafe desktop blocks or production panics.
+\end{abstract}
+
+\section{Background and Software Architecture}
+Safe-Rust 32-lineage 3D wgpu PBR cell biology workstation combining incompressible low-Reynolds-number Stokes cytosolic hydrodynamics, 39 organelle compartments, 15-node hematopoietic differentiation, embryo cleavage, and deterministic SHA-256 validation. Open-source code, documentation, and peer applications are indexed on the CRV Science Apps hub at \url{https://crvscience.com/apps}.
+
+\section{Headless Validation Summary}
+All headless integration tests were executed via \texttt{cargo test} and archived directly inside the public repository.
+
+\input{main.bbl}
+\end{document}

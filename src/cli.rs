@@ -1,6 +1,7 @@
 //! Headless `clap 4.5` CLI supporting `--cell-type`, `--profile`, and `--benchmark`.
 
 use crate::cell_cycle::CellCycleStage;
+use crate::digest::{build_cross_lineage_digest, digest_to_csv, digest_to_json};
 use crate::palette::{CellType, ImmuneCellSubtype};
 use crate::persistence::CytoSnapshotV1;
 use crate::physics::{IntracellularWorld, PerformanceProfile};
@@ -99,6 +100,14 @@ pub struct CliArgs {
     /// Save `--student-bot` playthrough report as Markdown.
     #[arg(long)]
     pub bot_report_md: Option<PathBuf>,
+
+    /// Run a 32-lineage cross-validation digest and print or write JSON (`--digest-json` or `--digest-json out.json`).
+    #[arg(long, num_args = 0..=1, default_missing_value = "-")]
+    pub digest_json: Option<PathBuf>,
+
+    /// Run a 32-lineage cross-validation digest and print or write CSV (`--digest-csv` or `--digest-csv out.csv`).
+    #[arg(long, num_args = 0..=1, default_missing_value = "-")]
+    pub digest_csv: Option<PathBuf>,
 }
 
 pub fn run_headless(args: &CliArgs, steps: u64) -> Result<(), String> {
@@ -235,6 +244,47 @@ pub fn run_student_bot(args: &CliArgs) -> Result<(), String> {
             report.violations.len(),
             persona.label()
         ));
+    }
+    Ok(())
+}
+
+pub fn run_digest(args: &CliArgs) -> Result<(), String> {
+    let digest = build_cross_lineage_digest(12);
+    if let Some(target) = &args.digest_json {
+        let json = digest_to_json(&digest);
+        if target.as_os_str() == "-" {
+            println!("{json}");
+        } else {
+            if let Some(parent) = target.parent() {
+                if !parent.as_os_str().is_empty() {
+                    std::fs::create_dir_all(parent).map_err(|e| format!("Failed creating dir: {e}"))?;
+                }
+            }
+            std::fs::write(target, &json).map_err(|e| format!("Failed writing digest JSON: {e}"))?;
+            println!(
+                "Wrote 32-lineage SHA-256 digest ({}) to {}",
+                digest.composite_sha256,
+                target.display()
+            );
+        }
+    }
+    if let Some(target) = &args.digest_csv {
+        let csv = digest_to_csv(&digest);
+        if target.as_os_str() == "-" {
+            print!("{csv}");
+        } else {
+            if let Some(parent) = target.parent() {
+                if !parent.as_os_str().is_empty() {
+                    std::fs::create_dir_all(parent).map_err(|e| format!("Failed creating dir: {e}"))?;
+                }
+            }
+            std::fs::write(target, &csv).map_err(|e| format!("Failed writing digest CSV: {e}"))?;
+            println!(
+                "Wrote 32-lineage CSV digest ({}) to {}",
+                digest.composite_sha256,
+                target.display()
+            );
+        }
     }
     Ok(())
 }

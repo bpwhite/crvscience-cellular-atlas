@@ -10,11 +10,14 @@ pub mod cell_cycle;
 pub mod cli;
 pub mod codex;
 pub mod constants;
+pub mod digest;
 pub mod embryo;
 pub mod fluid;
 pub mod gpu_renderer;
 pub mod gui;
 pub mod guided_tour;
+#[cfg(not(target_os = "android"))]
+pub mod icon;
 pub mod organelles;
 pub mod palette;
 pub mod persistence;

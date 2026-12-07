@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use Cellular Atlas (CytoHearth) in academic research, please cite the Zenodo Concept DOI below."
+type: software
+title: "Cellular Atlas (CytoHearth): Real-Time Safe-Rust 3D PBR Simulation of Thirty-Two Cellular Lineages, Stokes Cytosolic Fluid Dynamics, and Embryo Cleavage"
+version: 1.7.0
+date-released: "2026-12-06"
+license: GPL-3.0-or-later
+repository-code: "https://github.com/bpwhite/crvscience-cellular-atlas"
+url: "https://crvscience.com/apps"
+doi: 10.5281/zenodo.24910403
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.24910403
+    description: "Zenodo Concept DOI (resolves to all versions)"
+authors:
+  - family-names: "White"
+    given-names: "Bryan P."
+    orcid: "https://orcid.org/0000-0003-4191-3511"
+    affiliation: "CRV Science Labs"
+keywords:
+  - cell-biology
+  - stokes-fluid-dynamics
+  - organelles
+  - bioinformatics-visualization
+  - wgpu
+  - rust
